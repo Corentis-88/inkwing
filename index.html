@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#123447" />
+    <title>Inkwing — A watercolour flight</title>
+    <link rel="icon" href="assets/icon.svg" />
+    <link rel="preload" as="image" href="assets/cover.webp" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <defs>
+        <symbol id="play" viewBox="0 0 24 24">
+          <path
+            fill="currentColor"
+            stroke="none"
+            d="M5 3Q5 1 7 2L22 11Q24 12 22 13L7 22Q5 23 5 21Z"
+          />
+        </symbol>
+        <symbol id="sound" viewBox="0 0 24 24">
+          <path d="M3 9H7L12 5V19L7 15H3Z M16 8Q20 12 16 16M19 5Q26 12 19 19" />
+        </symbol>
+        <symbol id="mute" viewBox="0 0 24 24">
+          <path d="M3 9H7L12 5V19L7 15H3Z M16 10L21 15M21 10L16 15" />
+        </symbol>
+        <symbol id="full" viewBox="0 0 24 24">
+          <path d="M4 9V4H9M15 4H20V9M20 15V20H15M9 20H4V15" />
+        </symbol>
+        <symbol id="shrink" viewBox="0 0 24 24">
+          <path d="M9 4V9H4M20 9H15V4M15 20V15H20M4 15H9V20" />
+        </symbol>
+        <symbol id="cup" viewBox="0 0 24 24">
+          <path
+            d="M6 3H18Q18 15 12 15T6 3ZM6 5H2Q2 12 8 12M18 5H22Q22 12 16 12M12 15V20M7 21H17"
+          />
+        </symbol>
+        <symbol id="book" viewBox="0 0 24 24">
+          <path d="M12 6Q8 3 2 4V19Q7 18 12 21Q17 18 22 19V4Q16 3 12 6V21" />
+        </symbol>
+        <symbol id="help" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="10" />
+          <path d="M9 9a3 3 0 1 1 4 3q-1 .4-1 2M12 17v.1" />
+        </symbol>
+        <symbol id="close" viewBox="0 0 24 24">
+          <path d="M5 5L19 19M5 19L19 5" />
+        </symbol>
+        <symbol id="pause" viewBox="0 0 24 24">
+          <path stroke-width="4" d="M8 5V19M16 5V19" />
+        </symbol>
+        <symbol id="back" viewBox="0 0 24 24">
+          <path d="M15 5L8 12L15 19" />
+        </symbol>
+        <symbol id="next" viewBox="0 0 24 24">
+          <path d="M9 5L16 12L9 19" />
+        </symbol>
+        <symbol id="feather" viewBox="0 0 24 24">
+          <path
+            d="M2 22L16 8M5 19Q5 13 9 8Q14 2 22 2Q22 8 19 12L15 13L17 14Q12 19 5 19Z"
+          />
+        </symbol>
+        <symbol id="lock" viewBox="0 0 24 24">
+          <path d="M5 11H19V21H5ZM8 10V7a4 4 0 1 1 8 0V10" />
+        </symbol>
+        <symbol id="bolt" viewBox="0 0 24 24">
+          <path fill="currentColor" d="M14 2L4 14H11L10 22L20 10H13Z" />
+        </symbol>
+        <symbol id="retry" viewBox="0 0 24 24">
+          <path d="M4 10a8.5 8.5 0 1 1 1 7M4 4V10H10" />
+        </symbol>
+      </defs>
+    </svg>
+    <main id="stage">
+      <canvas id="sky" aria-label="Inkwing flight course"></canvas>
+      <div id="home">
+        <div class="record">
+          <svg><use href="#cup" /></svg
+          ><span>High score<strong id="best">0</strong></span>
+        </div>
+        <section class="title">
+          <div class="logo">
+            <h1>Inkwing</h1>
+            <svg class="slash" viewBox="0 0 440 40" preserveAspectRatio="none">
+              <path
+                fill="currentColor"
+                stroke="none"
+                d="M10 32Q97 4 365 9L356 11L404 14L350 15L390 19Q185 14 45 36L60 33L17 37L26 33ZM66 19Q213 0 320 7Q194 5 66 19M290 19L425 21L351 23Z"
+              />
+              <circle cx="12" cy="23" r="2" fill="currentColor" />
+              <circle cx="429" cy="18" r="3" fill="currentColor" />
+            </svg>
+          </div>
+          <button class="paint" id="start">
+            <svg><use href="#play" /></svg>Play
+          </button>
+          <nav>
+            <button id="guide">
+              <svg><use href="#help" /></svg>How to play</button
+            ><i></i
+            ><button id="gallery">
+              <svg><use href="#book" /></svg>Sketchbook
+            </button>
+          </nav>
+        </section>
+        <div class="credit">
+          <svg><use href="#feather" /></svg> Art by Amanda
+        </div>
+      </div>
+      <div id="tools">
+        <button class="round" id="audio" aria-label="Mute sound"></button>
+        <button class="round" id="screen" aria-label="Full screen"></button>
+        <button class="round" id="pauseBtn" aria-label="Pause game" hidden>
+          <svg><use href="#pause" /></svg>
+        </button>
+      </div>
+      <button id="boost" hidden>
+        <svg><use href="#bolt" /></svg><span>Dash</span>
+      </button>
+      <div id="shade" hidden>
+        <section
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="heading"
+          id="panel"
+        ></section>
+      </div>
+    </main>
+    <script src="game.js"></script>
+    <script src="render.js"></script>
+  </body>
+</html>
