@@ -12,6 +12,7 @@ const levels = [
   ["Blue Surge", "tide", 46, "Watch the rising and falling ink."],
   ["Ember Rift", "fire", 54, "Leave the red trail before the dragon strikes!"],
 ];
+const maxBoost = 3;
 const heroes = [
   ["Ember", "Quick dash", "Dash recharges in just 2.4 seconds.", "#ff652d"],
   [
@@ -37,7 +38,14 @@ const img = (name) => {
 };
 const sheet = img("fliers"),
   atlas = img("worlds");
-const ready = Promise.all([atlas.decode(), sheet.decode()]).then(
+const lands = img("lands"),
+  racers = img("racers");
+const ready = Promise.all([
+  atlas.decode(),
+  sheet.decode(),
+  lands.decode(),
+  racers.decode(),
+]).then(
   () => true,
   () => false,
 );
@@ -48,12 +56,22 @@ for (const key of ["flight", "spark", "hit", "dash"]) {
     () => new Audio("assets/" + key + ".mp3"),
   );
 }
-const music = sounds.flight[0];
-music.loop = true;
-music.volume = 0.35;
+const tracks = [
+  sounds.flight[0],
+  new Audio("assets/aurora.mp3"),
+  new Audio("assets/wildfire.mp3"),
+];
+let music = tracks[0];
+tracks.forEach((track) => {
+  track.loop = true;
+  track.volume = 0.32;
+});
 let soundIndex = 0;
 let save = {
   open: 0,
+  next: 0,
+  tripScores: [],
+  badges: [],
   scores: [0, 0, 0, 0],
   feathers: [0, 0, 0, 0],
   muted: false,
@@ -62,11 +80,16 @@ let save = {
 try {
   Object.assign(save, JSON.parse(localStorage.getItem("inkwing-v1")));
 } catch {}
+// Older saves record unlocked courses, but not how many times each was cleared.
+save.boosts ??= levels.map((_, i) => (i < save.open ? 1 : 0));
+let adventure = true,
+  stopIndex = Math.min(save.next, totalStages - 1),
+  restartPoint = null;
 function persist() {
   try {
     localStorage.setItem("inkwing-v1", JSON.stringify(save));
   } catch {}
-  $("best").textContent = number(Math.max(...save.scores));
+  $("best").textContent = number(Math.max(...save.scores, ...save.tripScores));
 }
 function play(key) {
   if (save.muted) return;
@@ -151,6 +174,7 @@ function setMode(next) {
   soundUI();
 }
 function home() {
+  stopIndex = Math.min(save.next, totalStages - 1);
   run = null;
   setMode("home");
   ctx.clearRect(0, 0, W, H);
@@ -198,9 +222,14 @@ function guide() {
       "Click, press Space or tap Dash to smash ink for 150 points. Pink hearts restore health.",
     ],
     [
+      "cup",
+      "Bonus races",
+      "Every fifth Adventure stage is a race. Steer left and right through gold rings. Dash to speed up. Every place advances.",
+    ],
+    [
       "book",
       "Finish the journey",
-      "Reach the end with a heart left to unlock the next course. Press P or Esc to pause.",
+      "Finish with a heart left. Earn gold stars for bonus goals. Quick Play gets harder with your first three wins per course. P or Esc pauses.",
     ],
   ];
   modal(
@@ -268,7 +297,9 @@ function choose() {
             "</small></button>",
         )
         .join("") +
-      '</div><p id="perk" class="sub"></p><div class="maps">' +
+      '</div><p id="perk" class="sub"></p>' +
+      tripPanel() +
+      '<div class="maps" id="quickMaps">' +
       levels
         .map(
           ([name], i) =>
@@ -285,7 +316,7 @@ function choose() {
             "</span></button>",
         )
         .join("") +
-      '</div><p id="detail"></p><p class="hint">Mouse, drag or ↑ ↓ to steer &nbsp; · &nbsp; Click, Space or Dash to burst</p>' +
+      '</div><p id="detail"></p><p id="controls" class="hint"></p>' +
       primary("Take flight"),
   );
   function refresh() {
@@ -296,13 +327,18 @@ function choose() {
       $("m" + i).setAttribute("aria-pressed", i === level),
     );
     $("perk").textContent = heroes[hero][2];
-    $("detail").textContent = save.scores[level]
-      ? "Best " +
+    $("detail").textContent = save.boosts[level]
+      ? "Challenge " +
+        (save.boosts[level] + 1) +
+        "/" +
+        (maxBoost + 1) +
+        "   •   Best " +
         number(save.scores[level]) +
         "   •   " +
         save.feathers[level] +
         "/3 feathers"
       : levels[level][3];
+    refreshTrip(refresh);
   }
   heroes.forEach(
     (_, i) =>
@@ -344,7 +380,7 @@ function pauseMenu() {
     "pause",
     "Paused",
     '<p class="hint">' +
-      levels[level][0] +
+      (run.mission?.name ?? levels[level][0]) +
       " &nbsp; · &nbsp; " +
       number(run.score) +
       " points</p>" +
@@ -368,10 +404,43 @@ function resume() {
 }
 $("pauseBtn").onclick = pauseMenu;
 function finish(won) {
+  if (run.mission && won) return finishTrip();
+  if (run.mission && !restartPoint) {
+    modal(
+      "lost",
+      "Out of hearts",
+      '<p class="hint">Follow the lights and dash through ink.</p>' +
+        primary("Try again", "go", "retry") +
+        '<div class="actions"><button id="select">Change flier</button><button id="exit">Menu</button></div>',
+    );
+    $("go").onclick = startGame;
+    $("select").onclick = choose;
+    $("exit").onclick = home;
+    return;
+  }
+  if (run.mission && restartPoint) {
+    modal(
+      "lost",
+      "Out of hearts",
+      '<p class="hint">Checkpoint · ' +
+        duration(run.split * 30) +
+        " of " +
+        duration(run.end) +
+        "</p>" +
+        primary("Retry checkpoint", "go", "retry") +
+        '<div class="actions"><button id="retryBtn">Restart flight</button><button id="select">Change flier</button><button id="exit">Menu</button></div>',
+    );
+    $("go").onclick = retryTrip;
+    $("retryBtn").onclick = startGame;
+    $("select").onclick = choose;
+    $("exit").onclick = home;
+    return;
+  }
   const last = level === 3,
     record = run.score > save.scores[level];
   if (won) {
     save.open = Math.max(save.open, level + 1);
+    save.boosts[level] = Math.min(maxBoost, run.boost + 1);
     save.scores[level] = Math.max(save.scores[level], run.score);
     save.feathers[level] = Math.max(save.feathers[level], run.feathers);
     persist();
@@ -417,48 +486,78 @@ function finish(won) {
   $("select").onclick = choose;
 }
 
-// Courses are timed so a phone and a widescreen display have the same reaction window.
-function path(t) {
-  const f = Math.max(0, t - 2) * (0.78 + level * 0.12);
+// Ease into quicker turns after the first six seconds. Integrate the ramp
+// so the turn rate builds smoothly, up to 14% faster on the hardest replay.
+function progress(t, end) {
+  return clamp((t - 6) / (end - 6), 0, 1);
+}
+function path(t, mission = run?.mission) {
+  const elapsed = Math.max(0, t - 2);
+  const replay = mission ? 0 : save.boosts[level] / maxBoost;
+  const turns =
+    elapsed * (1 + 0.06 * replay) +
+    Math.max(0, t - 6) * 0.04 * progress(t, mission?.end ?? levels[level][2]);
+  if (mission) {
+    const f = turns * (0.76 + 0.37 * mission.difficulty);
+    const harmonic = 1.35 + ((mission.index * 7) % 9) * 0.055;
+    return (
+      320 +
+      (mission.index % 2 ? -1 : 1) *
+        (Math.sin(f) * 121 + Math.sin(f * harmonic) * 53)
+    );
+  }
+  const f = turns * (0.78 + level * 0.12);
   return 320 + Math.sin(f) * 125 + Math.sin(f * 1.61) * 52;
 }
-function course() {
+function course(mission) {
   const things = [],
-    end = levels[level][2];
+    end = mission?.end ?? levels[level][2];
+  const lane = (t) => path(t, mission);
+  const tier = mission ? 3 * mission.difficulty : level;
   const add = (kind, t, y, r, drift = 0) =>
     things.push({ kind, t, y, r, drift });
   let n = 0;
-  for (let t = 1.7; t < end - 1; t += 0.36 - level * 0.025) {
-    if (n++ % 10 < 8) add("light", t, path(t), 12);
+  for (let t = 1.7; t < end - 1; t += 0.36 - tier * 0.025) {
+    if (n++ % 10 < 8) add("light", t, lane(t), 12);
   }
   for (const frac of [0.22, 0.51, 0.82])
-    add("feather", end * frac, path(end * frac), 23);
-  for (const frac of [0.39, 0.73]) {
+    add("feather", end * frac, lane(end * frac), 23);
+  for (const frac of mission ? [0.2, 0.42, 0.63, 0.84] : [0.39, 0.73]) {
     const t = end * frac;
-    add("heart", t, path(t), 18);
+    add("heart", t, lane(t), 18);
   }
-  for (let t = 4, k = 0; t < end - 1.5; t += 1.55 - level * 0.23, k++) {
-    const y = path(t),
+  const replay = mission ? mission.difficulty : save.boosts[level] / maxBoost;
+  const interval = 1.55 - tier * 0.23;
+  for (let t = 4, k = 0; t < end - 1.5; k++) {
+    const pressure = (progress(t, end) + replay) / 2;
+    const y = lane(t),
       sign = k % 2 ? 1 : -1;
-    const spread = level >= 2 ? 35 : 0;
+    const spread = mission
+      ? tier > 0.55
+        ? 12 + tier * 8
+        : 0
+      : level >= 2
+        ? 35
+        : 0;
+    const gap = 110 + spread - 12 * pressure;
     const radius = 32 + ((k * 11) % 15);
-    const sides = level > 0 && k % 3 !== 0 ? [-1, 1] : [sign];
+    const sides = tier >= 0.4 && k % 3 !== 0 ? [-1, 1] : [sign];
     for (const side of sides) {
-      let cy = y + side * (110 + spread);
-      if ((cy < 95 || cy > 555) && sides.length === 1)
-        cy = y - side * (110 + spread);
+      let cy = y + side * gap;
+      if ((cy < 95 || cy > 555) && sides.length === 1) cy = y - side * gap;
       if (cy >= 80 && cy <= 566) add("ink", t, cy, radius, spread * side);
-      if (level > 0 && k % 2 === 0) {
+      if (tier >= 0.8 && k % 2 === 0) {
         const extra = cy + Math.sign(cy - y) * 98;
         if (extra >= 75 && extra < 565) add("ink", t, extra, 35);
       }
     }
+    t += interval * (1 - 0.16 * pressure);
   }
   // Stagger the boundary blots between waves, leaving a clear lane along the lights.
   for (let t = 5.1; t < end - 1.5; t += 3.6) {
     for (const y of [93, 550]) {
       if (
-        Math.abs(path(t) - y) > 128 &&
+        Math.abs(lane(t) - y) > 128 &&
         !things.some(
           (a) =>
             a.kind === "ink" &&
@@ -469,7 +568,10 @@ function course() {
         add("ink", t, y, 39);
     }
   }
-  if (level === 3) for (let t = 8; t < end; t += 7) add("dragon", t, 320, 36);
+  if (mission) addObjectives(things, mission, lane, add);
+  if (mission ? mission.world >= 4 && mission.slot === 3 : level === 3)
+    for (let t = 8; t < end; t += mission ? 15 - mission.world : 7)
+      add("dragon", t, 320, 36);
   for (let i = things.length - 1; i >= 0; i--) {
     const a = things[i];
     if (
@@ -485,11 +587,31 @@ function course() {
   return things.sort((a, b) => a.t - b.t);
 }
 function startGame() {
+  const mission = adventure ? route(stopIndex) : null;
+  restartPoint = null;
+  const track = mission
+    ? mission.race
+      ? 2
+      : (mission.world + mission.slot) % 3
+    : 0;
+  if (music !== tracks[track]) {
+    music.pause();
+    music = tracks[track];
+  }
   save.hero = hero;
   persist();
   run = {
     t: 0,
-    end: levels[level][2],
+    boost: save.boosts[level],
+    mission,
+    theme: mission?.theme ?? level,
+    race: mission?.race ?? false,
+    split: 0,
+    lights: 0,
+    rescues: 0,
+    rings: 0,
+    breaks: 0,
+    end: mission?.end ?? levels[level][2],
     y: 320,
     vy: 0,
     hp: hero === 2 ? 4 : 3,
@@ -500,12 +622,13 @@ function startGame() {
     dash: 0,
     cool: 0,
     hurt: 0,
-    items: course(),
+    items: mission?.race ? [] : course(mission),
     particles: [],
     tail: [],
     tags: [],
     waves: [],
   };
+  if (run.race) startRace(run);
   setMode("flight");
   play("dash");
   charge();
@@ -515,7 +638,7 @@ function dash() {
   run.dash = 0.68;
   run.cool = hero === 0 ? 2.4 : 3.7;
   play("dash");
-  burst(px(), run.y, "#ffe88a", 24);
+  if (!run.race) burst(px(), run.y, "#ffe88a", 24);
 }
 function charge() {
   const left = run.cool;
@@ -533,16 +656,20 @@ $("boost").onpointerdown = (e) => {
 $("boost").onclick = (e) => {
   if (e.detail === 0) dash();
 };
+function point(e) {
+  aim = run.race
+    ? clamp((e.clientX / canvas.clientWidth - 0.5) / 0.35, -1, 1)
+    : (e.clientY / canvas.clientHeight) * H;
+}
 canvas.onpointerdown = (e) => {
   if (mode !== "flight") return;
   canvas.setPointerCapture(e.pointerId);
   dragging = true;
   if (e.pointerType === "mouse") dash();
-  else aim = (e.clientY / canvas.clientHeight) * H;
+  else point(e);
 };
 canvas.onpointermove = (e) => {
-  if (mode === "flight" && (dragging || e.pointerType === "mouse"))
-    aim = (e.clientY / canvas.clientHeight) * H;
+  if (mode === "flight" && (dragging || e.pointerType === "mouse")) point(e);
 };
 canvas.onpointerup = canvas.onpointercancel = () => (dragging = false);
 addEventListener("keydown", (e) => {
@@ -551,6 +678,10 @@ addEventListener("keydown", (e) => {
   if (
     mode === "flight" &&
     [
+      "ArrowLeft",
+      "ArrowRight",
+      "KeyA",
+      "KeyD",
       "ArrowUp",
       "ArrowDown",
       "KeyW",
@@ -593,7 +724,8 @@ const px = () => Math.max(portrait ? 72 : 99, W * 0.205);
 
 const unit = () => clamp(W / 800, 0.65, 1);
 const speed = () =>
-  Math.max(150, Math.min(460, W * 0.29)) + level * (portrait ? 9 : 22);
+  Math.max(150, Math.min(460, W * 0.29)) +
+  (run?.mission ? 3 * run.mission.difficulty : level) * (portrait ? 9 : 22);
 function burst(x, y, color, count) {
   for (let i = 0; i < count; i++) {
     const a = Math.random() * 6.28,
@@ -615,10 +747,12 @@ function gain(x, y, amount, color) {
 }
 function update(dt) {
   const g = run;
-  g.t += dt;
+  g.t = Math.min(g.end, g.t + dt);
   g.dash = Math.max(0, g.dash - dt);
   g.cool = Math.max(0, g.cool - dt);
   g.hurt = Math.max(0, g.hurt - dt);
+  if (g.race) return updateRace(g, dt);
+  if (g.mission) checkpoint(g);
   const dir =
     Number(keyboard.has("KeyS") || keyboard.has("ArrowDown")) -
     Number(keyboard.has("KeyW") || keyboard.has("ArrowUp"));
@@ -661,6 +795,7 @@ function update(dt) {
       if (dist < (a.r + 12) * s + (g.dash ? 22 : 0)) {
         if (g.dash) {
           a.done = true;
+          g.breaks++;
           gain(a.x, a.cy, dragon ? 1000 : 150, "#f67441");
           play("hit");
         } else if (g.hurt <= 0) {
@@ -682,9 +817,17 @@ function update(dt) {
       a.done = true;
       play("spark");
       if (a.kind === "light") {
+        g.lights++;
         const multi = Math.min(5, 1 + Math.floor(++g.combo / 5));
         g.max = Math.max(multi, g.max);
         gain(a.x, a.cy, 50 * multi, "#ffbc19");
+      } else if (a.kind === "friend" || a.kind === "ring") {
+        if (a.kind === "friend") g.rescues++;
+        else {
+          g.rings++;
+          g.cool = 0;
+        }
+        gain(a.x, a.cy, 400, "#45ffff");
       } else if (a.kind === "feather") {
         g.feathers++;
         gain(a.x, a.cy, 500, "#ff6331");

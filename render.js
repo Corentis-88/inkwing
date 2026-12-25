@@ -60,9 +60,19 @@ function drawHome() {
 function scene(g) {
   const width = Math.max(W, H * 4.8);
   const offset = ((width - W) * g.t) / g.end;
-  ctx.drawImage(atlas, 0, level * 256 + 2, 1536, 252, -offset, 0, width, H);
+  ctx.drawImage(
+    g.theme < 4 ? atlas : lands,
+    0,
+    (g.theme % 4) * 256 + 3,
+    1536,
+    248,
+    -offset,
+    0,
+    width,
+    H,
+  );
   // Layered winds and drifting flecks keep the moving course distinct from the painting.
-  ctx.fillStyle = level === 0 ? "#fff8e633" : "#fff8e61c";
+  ctx.fillStyle = g.theme === 0 ? "#fff8e633" : "#fff8e61c";
   ctx.fillRect(0, 0, W, H);
   if (reduced) return;
   for (let i = 0; i < 66; i++) {
@@ -75,7 +85,7 @@ function scene(g) {
       ctx.moveTo(x, y);
       ctx.quadraticCurveTo(x + 45, y - 5, x + 90, y);
       ctx.stroke();
-    } else dot(x, y, 1 + (i % 3), level === 3 ? "#ffb550b0" : "#fff8e8aa");
+    } else dot(x, y, 1 + (i % 3), g.theme === 3 ? "#ffb550b0" : "#fff8e8aa");
   }
 }
 function sprite(who, x, y, t, scale, reverse, angle) {
@@ -254,7 +264,21 @@ function item(a, g) {
   ctx.translate(a.x, a.cy);
   ctx.scale(unit(), unit());
   if (a.kind === "ink") ink(a.r, t + a.t);
-  else collectible(a.kind, t + a.t);
+  else if (a.kind === "ring" || a.kind === "friend") {
+    const r = a.kind === "ring" ? 42 : 34;
+    dot(0, 0, r, "#097f855c");
+    ctx.strokeStyle = "#13465a";
+    ctx.lineWidth = 8;
+    ctx.stroke();
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = "#69fff6";
+    ctx.stroke();
+    if (a.kind === "friend") sprite((hero + 1) % 3, 10, 0, t, 0.137, false, 0);
+    else {
+      ctx.fillStyle = "#fffde2";
+      star(Math.sin(t * 3) * r, Math.cos(t * 3) * r, 7);
+    }
+  } else collectible(a.kind, t + a.t);
   ctx.restore();
 }
 function hud(g) {
@@ -281,14 +305,24 @@ function hud(g) {
     pill(19, 64, 60, 29);
     label("×" + multi, 49, 79, 19, "#ffe589");
   }
+  const m = g.mission;
   const cx = compact ? width * 0.6 : width * 0.5;
   const wid = small ? 106 : compact ? 142 : 252;
   if (!small) {
     pill(cx - wid / 2, 13, wid, 46);
-    label(level + 1 + "  ·  " + levels[level][0], cx, 30, 16);
+    label(
+      m
+        ? compact
+          ? "Stage " + (m.index + 1)
+          : m.index + 1 + "  ·  " + m.name
+        : level + 1 + "  ·  " + levels[level][0],
+      cx,
+      30,
+      16,
+    );
   } else {
     pill(203, 13, 90, 47);
-    label("Lv. " + (level + 1), 248, 29, 16);
+    label(m ? m.index + 1 + "/40" : "Lv. " + (level + 1), 248, 29, 16);
   }
   const bx = small ? 215 : cx - wid / 2 + 14,
     bw = small ? 66 : wid - 28;
@@ -304,28 +338,46 @@ function hud(g) {
   ctx.moveTo(bx, 47);
   ctx.lineTo(bx + (bw * g.t) / g.end, 47);
   ctx.stroke();
-  pill(16, H / scale - 56, 98, 41);
-  ctx.save();
-  ctx.translate(42, H / scale - 36);
-  ctx.scale(0.56, 0.56);
-  collectible("feather", 0);
-  ctx.restore();
-  label(g.feathers + " / 3", 82, H / scale - 35, 18);
+  if (m) {
+    const ok = g[m.key] >= m.target;
+    pill(12, H / scale - 56, small ? 164 : 193, 41);
+    label(
+      (ok ? "★ " : "") + g[m.key] + "/" + m.target + " " + m.unitName,
+      small ? 94 : 109,
+      H / scale - 35,
+      small ? 15 : 18,
+      ok ? "#ffda6c" : "white",
+    );
+    if (g.split > 0 && g.t - g.split * 30 < 1.6)
+      label("Checkpoint", width / 2, 120, 22, "#ffe599", "center", "Nunito", 4);
+  } else {
+    pill(16, H / scale - 56, 98, 41);
+    ctx.save();
+    ctx.translate(42, H / scale - 36);
+    ctx.scale(0.56, 0.56);
+    collectible("feather", 0);
+    ctx.restore();
+    label(g.feathers + " / 3", 82, H / scale - 35, 18);
+  }
   ctx.restore();
   if (g.t < 2.6) {
     ctx.globalAlpha = clamp((2.6 - g.t) * 2, 0, 1);
     label(
-      levels[level][0],
+      m?.name ?? levels[level][0],
       W / 2,
       134,
-      portrait ? 32 : 46,
+      portrait ? 27 : 46,
       "#fff9dc",
       "center",
       "Brush",
       6,
     );
     label(
-      portrait ? "Drag to steer" : "Move your mouse or use ↑ ↓ to steer",
+      m && m.index > 0
+        ? m.hint
+        : portrait
+          ? "Drag to steer"
+          : "Move your mouse or use ↑ ↓ to steer",
       W / 2,
       178,
       portrait ? 16 : 21,
@@ -342,6 +394,11 @@ function render(g) {
   if (!reduced && g.hurt > 1.32)
     ctx.translate(4 * Math.sin(g.t * 155), 3 * Math.cos(g.t * 145));
   scene(g);
+  if (g.race) {
+    raceScene(g);
+    ctx.restore();
+    return;
+  }
   if (g.end - g.t < 3.5) {
     const x = px() + (g.end - g.t) * speed();
     ctx.save();
